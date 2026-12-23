@@ -16,7 +16,6 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 if not hasattr(Image, "ANTIALIAS"):
     Image.ANTIALIAS = Image.Resampling.LANCZOS
 import numpy as np
-from faster_whisper import WhisperModel
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -38,7 +37,6 @@ def save_history(title):
     with open(HISTORY_FILE, "w") as f:
         json.dump(hist[-300:], f, indent=2)
 
-# --- 1. DEEP RESEARCH ENGINE ---
 def get_documentary_topic(worker_id=1):
     seeds = [
         "unsolved deep ocean mysteries and lost underwater civilizations",
@@ -66,7 +64,6 @@ def get_documentary_topic(worker_id=1):
         pass
     return query, context[:1200], past
 
-# --- 2. 20-MINUTE 8-CHAPTER DOCUMENTARY WRITER (0% ROBOTIC) ---
 def generate_20min_documentary(query, context, past):
     outline_prompt = (
         f"Create a compelling 8-chapter YouTube documentary outline about: '{query}'. "
@@ -135,7 +132,6 @@ def write_single_chapter(idx, main_title, chapter_title, context):
     ) * 3
     return idx, fallback
 
-# --- 3. PARALLEL VOICE + FUTURISTIC SFX/BGM ---
 async def synth_voice_segment(text, out_mp3, voice_idx=0):
     voices = [
         ("en-US-AndrewNeural", "+4%", "-1Hz"),
@@ -162,8 +158,7 @@ def generate_ambient_bed(duration_sec, out_wav):
         wf.setframerate(sr)
         wf.writeframes(audio.tobytes())
 
-# --- 4. PARALLEL HD VISUALS + HIGH-CTR THUMBNAIL ---
-def grade_image(img, is_vertical=False):
+def grade_image(img):
     img = img.convert("RGB")
     img = ImageEnhance.Contrast(img).enhance(1.18)
     img = ImageEnhance.Color(img).enhance(1.12)
@@ -190,7 +185,7 @@ def download_scene(idx, prompt_text, w, h, prefix):
         if r.status_code == 200 and len(r.content) > 5000:
             with open(p, "wb") as f:
                 f.write(r.content)
-            grade_image(Image.open(p), is_vertical=(h > w)).save(p, quality=90)
+            grade_image(Image.open(p)).save(p, quality=90)
             return idx, p
     except Exception:
         pass
@@ -227,52 +222,46 @@ def create_custom_thumbnail(bg_path, title, out_thumb="thumbnail.jpg"):
     img.convert("RGB").save(out_thumb, quality=95)
     return out_thumb
 
-# --- 5. ULTRA-FAST FFMPEG VIDEO BUILDER (20 MIN IN ~2 MINS) ---
 def get_audio_duration(audio_path):
     cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_path]
     res = subprocess.check_output(cmd).decode().strip()
     return float(res)
 
-def build_video_ffmpeg(image_paths, voice_path, bgm_path, out_mp4, w=1920, h=1080):
+def build_video_ffmpeg(image_paths, voice_path, bgm_path, out_mp4, w=1280, h=720):
     dur = get_audio_duration(voice_path)
     seg_dur = dur / max(1, len(image_paths))
 
-    # Create individual zoomed video segments rapidly via FFmpeg
     seg_files = []
     for i, img in enumerate(image_paths):
         seg_out = f"seg_{out_mp4}_{i}.mp4"
         zoom_expr = "min(zoom+0.0008,1.12)" if i % 2 == 0 else "max(1.12-0.0008*on,1.0)"
         cmd = [
             "ffmpeg", "-y", "-loop", "1", "-i", img,
-"-vf", f"scale={w2}:{h2},zoompan=z='{zoom_expr}':d={int(seg_dur*24)}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=24",
-"-t", str(seg_dur), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", seg_out
-]
-subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-seg_files.append(seg_out)
-list_txt = f"list_{out_mp4}.txt"
-with open(list_txt, "w") as f:
+            "-vf", f"scale={w*2}:{h*2},zoompan=z='{zoom_expr}':d={int(seg_dur*24)}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=24",
+            "-t", str(seg_dur), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", seg_out
+        ]
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        seg_files.append(seg_out)
+
+    list_txt = f"list_{out_mp4}.txt"
+    with open(list_txt, "w") as f:
 for sf in seg_files:
 f.write(f"file '{sf}'\n")
 concat_vid = f"concat_{out_mp4}"
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", concat_vid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-# Mix voice + subtle ambient BGM
 cmd_final = [
 "ffmpeg", "-y", "-i", concat_vid, "-i", voice_path, "-i", bgm_path,
 "-filter_complex", "[1:a]volume=1.15[v];[2:a]volume=0.18[b];[v][b]amix=inputs=2:duration=first[a]",
 "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", out_mp4
 ]
 subprocess.run(cmd_final, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-# Cleanup temp files
 for sf in seg_files + [concat_vid, list_txt]:
 if os.path.exists(sf):
 os.remove(sf)
-
---- 6. YOUTUBE UPLOADER WITH MULTI-PROJECT QUOTA ROTATION ---
-
 def get_youtube_service(slot=1):
-cid = os.environ.get(f"YT_CLIENT_ID_{slot}") or os.environ.get("YT_CLIENT_ID")
-csec = os.environ.get(f"YT_CLIENT_SECRET_{slot}") or os.environ.get("YT_CLIENT_SECRET")
-rtok = os.environ.get(f"YT_REFRESH_TOKEN_{slot}") or os.environ.get("YT_REFRESH_TOKEN")
+cid = os.environ.get(f"YT_CLIENT_ID_{slot}") if slot > 1 else os.environ.get("YT_CLIENT_ID")
+csec = os.environ.get(f"YT_CLIENT_SECRET_{slot}") if slot > 1 else os.environ.get("YT_CLIENT_SECRET")
+rtok = os.environ.get(f"YT_REFRESH_TOKEN_{slot}") if slot > 1 else os.environ.get("YT_REFRESH_TOKEN")
 if not all([cid, csec, rtok]):
 return None
 creds = Credentials(
@@ -331,9 +320,6 @@ def format_timestamp(sec):
 m = int(sec // 60)
 s = int(sec % 60)
 return f"{m:02d}:{s:02d}"
-
---- MASTER EXECUTION: 1x 20-MIN DOCUMENTARY + 5x LINKED VIRAL SHORTS ---
-
 if name == "main":
 t0 = time.time()
 worker_id = int(sys.argv[1]) if len(sys.argv) > 1 else 1
@@ -343,21 +329,18 @@ outline = generate_20min_documentary(query, context, past)
 main_title = outline["main_title"]
 chapters = outline["chapters"]
 print("Documentary Title:", main_title)
-# 1. Write all 8 chapters in parallel (~2,800+ words = ~18-20 mins)
 chapter_texts = {}
 with ThreadPoolExecutor(max_workers=8) as ex:
 futs = [ex.submit(write_single_chapter, i, main_title, ch, context) for i, ch in enumerate(chapters)]
 for f in as_completed(futs):
 idx, txt = f.result()
 chapter_texts[idx] = txt
-# 2. Generate voiceovers for all 8 chapters in parallel
 async def build_all_chapter_voices():
 tasks = []
 for i in range(len(chapters)):
 tasks.append(synth_voice_segment(chapter_texts[i], f"ch_voice_{i}.mp3", voice_idx=i))
 await asyncio.gather(*tasks)
 asyncio.run(build_all_chapter_voices())
-# Calculate chapter timestamps & merge audio
 timestamps_desc = ["Chapters:"]
 current_sec = 0.0
 with open("voice_list.txt", "w") as vf:
@@ -368,7 +351,6 @@ current_sec += get_audio_duration(f"ch_voice_{i}.mp3")
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "voice_list.txt", "-c", "copy", "full_doc_voice.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 total_doc_dur = get_audio_duration("full_doc_voice.mp3")
 print(f"Total Documentary Audio Duration: {round(total_doc_dur/60, 1)} minutes")
-# 3. Generate BGM + 16 Widescreen (16:9) Documentary Visuals in parallel
 bgm_dur = max(total_doc_dur + 5.0, 60.0)
 generate_ambient_bed(bgm_dur, "doc_bgm.wav")
 doc_images = {}
@@ -399,11 +381,9 @@ pinned_comment="Which chapter shocked you the most? Let us know in the comments!
 )
 save_history(main_title)
 long_url = f"youtu.be{long_vid_id}" if long_vid_id else "https://youtube.com"
-# 4. EXTRACT & GENERATE 5 LINKED VIRAL SHORTS (9:16) FROM THE LONG VIDEO
 print("=== GENERATING 5 LINKED VIRAL SHORTS ===")
 for s_idx in range(5):
 ch_title = chapters[s_idx]
-# Take first ~75 words (~30 seconds) of that chapter as a viral Short hook
 short_script = " ".join(chapter_texts[s_idx].split()[:75]) + " Watch the full documentary linked in the comments!"
 short_voice = f"short_voice_{s_idx}.mp3"
 asyncio.run(synth_voice_segment(short_script, short_voice, voice_idx=s_idx))

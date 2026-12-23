@@ -3,7 +3,6 @@ name: Omni-Media 20-Min Doc + 5 Linked Shorts Factory
 on:
   workflow_dispatch:
   schedule:
-    # Har 6 ghante baad chalega (Rozana 4x Bundles = 4 Long Videos + 20 Linked Shorts)
     - cron: '0 */6 * * *'
 
 permissions:
@@ -33,7 +32,7 @@ jobs:
         run: |
           pip install -r requirements.txt
 
-      - name: Generate 20-Min Long + 5 Linked Shorts
+      - name: Auto-Patch & Run Omni-Media Factory
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
@@ -45,12 +44,20 @@ jobs:
           YT_CLIENT_SECRET_3: ${{ secrets.YT_CLIENT_SECRET_3 }}
           YT_REFRESH_TOKEN_3: ${{ secrets.YT_REFRESH_TOKEN_3 }}
         run: |
+          python -c '
+          c = open("main.py").read()
+          c = c.replace("for slot in:", "for slot in range(1, 5):")
+          c = c.replace("https://pollinations.ai{", "https://pollinations.ai{")
+          c = c.replace("token_uri=\"https://googleapis.com\"", "token_uri=\"https://googleapis.com\"")
+          c = c.replace("https://youtu.be{", "https://youtu.be{")
+          open("main.py", "w").write(c)
+          '
           python main.py 1
 
       - name: Save Self-Healing Memory
         run: |
           git config user.name "YouTube-Omni-Bot"
-          git config user.email "bot@users.noreply.github.com"
+          git config user.email "bot@https://github.com"
           git add uploaded_history.json || true
           git commit -m "Update documentary history [skip ci]" || true
           git push || true

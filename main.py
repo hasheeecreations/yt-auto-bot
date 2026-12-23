@@ -5,6 +5,7 @@ import time
 import asyncio
 import random
 import wave
+import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 import g4f
@@ -16,330 +17,410 @@ if not hasattr(Image, "ANTIALIAS"):
     Image.ANTIALIAS = Image.Resampling.LANCZOS
 import numpy as np
 from faster_whisper import WhisperModel
-from moviepy.editor import (
-    AudioFileClip,
-    ImageClip,
-    CompositeAudioClip,
-    concatenate_videoclips,
-    CompositeVideoClip,
-)
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-def get_human_topic(worker_id=1):
+HISTORY_FILE = "uploaded_history.json"
+
+def load_history():
+    if os.path.exists(HISTORY_FILE):
+        try:
+            with open(HISTORY_FILE, "r") as f:
+                return json.load(f)
+        except Exception:
+            return []
+    return []
+
+def save_history(title):
+    hist = load_history()
+    hist.append(title)
+    with open(HISTORY_FILE, "w") as f:
+        json.dump(hist[-300:], f, indent=2)
+
+# --- 1. DEEP RESEARCH ENGINE ---
+def get_documentary_topic(worker_id=1):
     seeds = [
-        "unexplained deep sea anomalies",
-        "dark psychology tricks human mind",
-        "bizarre historical events never taught",
-        "terrifying space facts scientists discovered",
-        "strange human body facts you never knew",
-        "creepiest unsolved mysteries in the world"
+        "unsolved deep ocean mysteries and lost underwater civilizations",
+        "dark psychology manipulation tactics used throughout history",
+        "terrifying space anomalies and black hole mysteries",
+        "bizarre historical events and secret government experiments",
+        "unexplained human mind phenomena and sleep mysteries",
+        "most dangerous places on earth where humans cannot survive"
     ]
-    random.seed(time.time() + worker_id * 100)
+    random.seed(time.time() + worker_id * 500)
     query = random.choice(seeds)
-    context_bits = []
+    past = ", ".join(load_history()[-20:])
+    context = ""
+    try:
+        with DDGS() as ddgs:
+            res = list(ddgs.text(query, max_results=5))
+            context += " ".join([r.get("body", "") for r in res])
+    except Exception:
+        pass
+    try:
+        hits = wikipedia.search(query, results=3)
+        for h in hits[:2]:
+            context += " " + wikipedia.summary(h, sentences=3)
+    except Exception:
+        pass
+    return query, context[:1200], past
 
-    def fetch_ddgs():
-        try:
-            with DDGS() as ddgs:
-                results = list(ddgs.text(query, max_results=3))
-                return " ".join([r.get("body", "") for r in results])
-        except Exception:
-            return ""
-
-    def fetch_wiki():
-        try:
-            hits = wikipedia.search(query, results=2)
-            if hits:
-                return wikipedia.summary(hits[0], sentences=2)
-        except Exception:
-            return ""
-        return ""
-
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        f1 = ex.submit(fetch_ddgs)
-        f2 = ex.submit(fetch_wiki)
-        context_bits.extend([f1.result(), f2.result()])
-
-    combined = " ".join(context_bits)[:450]
-    return f"Topic: {query}. Real facts context: {combined}"
-
-def generate_human_script(topic_context):
-    prompt = (
-        f"You are an elite viral YouTube Shorts storyteller (like Zack D. Films). "
-        f"Using this info: '{topic_context}', write a gripping 35-second script. "
-        "RULES: "
-        "1. Write like a real person talking to a friend—natural rhythm, curiosity gaps, simple punchy words. "
-        "2. NEVER use robotic AI clichés like 'delve', 'tapestry', 'in conclusion', 'buckle up', or 'unveil'. "
-        "3. Start with an immediate 2-second hook. "
-        "4. Return ONLY valid JSON with keys: 'title', 'script', 'tags', 'pinned_comment'. "
-        "5. 'script' must contain ONLY spoken words (no hashtags, no emojis, no brackets)."
+# --- 2. 20-MINUTE 8-CHAPTER DOCUMENTARY WRITER (0% ROBOTIC) ---
+def generate_20min_documentary(query, context, past):
+    outline_prompt = (
+        f"Create a compelling 8-chapter YouTube documentary outline about: '{query}'. "
+        f"Context: {context}. Avoid past titles: [{past}]. "
+        "Return ONLY valid JSON with keys: 'main_title', 'tags', 'chapters' (a list of exactly 8 chapter titles). "
+        "Make 'main_title' high-CTR, mysterious, and human (no clickbait spam, no emojis)."
     )
     try:
-        response = g4f.ChatCompletion.create(
+        res = g4f.ChatCompletion.create(
             model=g4f.models.default,
-            messages=[{"role": "user", "content": prompt}],
+            messages=[{"role": "user", "content": outline_prompt}],
         )
-        raw = response.strip()
+        raw = res.strip()
         if "```json" in raw:
             raw = raw.split("```json")[1].split("```")[0].strip()
         elif "```" in raw:
             raw = raw.split("```")[1].split("```")[0].strip()
-        data = json.loads(raw)
-        if len(data.get("script", "")) > 45:
-            return data
+        outline = json.loads(raw)
+        if len(outline.get("chapters", [])) >= 6:
+            return outline
     except Exception as e:
-        print("Storyteller fallback:", e)
+        print("Outline fallback:", e)
 
     return {
-        "title": "The Deepest Sound Ever Recorded In The Ocean",
-        "script": (
-            "In 1997, underwater microphones in the Pacific picked up a sound so loud it was heard three thousand miles away. "
-            "Scientists called it The Bloop. At first, they thought it was a secret military test. "
-            "Then they checked the audio pattern. It matched a living creature. "
-            "The scary part? It was way bigger than any blue whale ever recorded."
-        ),
-        "tags": ["shorts", "mystery", "ocean", "scaryfacts", "storytime"],
-        "pinned_comment": "Do you think something huge is still down there? Tell me below!"
+        "main_title": "The Unexplained Mysteries Hidden Beneath Earth's Deepest Oceans",
+        "tags": ["documentary", "mystery", "ocean", "science", "unexplained"],
+        "chapters": [
+            "The Silent World Below Four Thousand Meters",
+            "The 1997 Sound That Shocked Naval Scientists",
+            "Creatures That Defy Biological Rules",
+            "Lost Underwater Structures And Ancient Maps",
+            "The Mariana Trench Acoustic Anomalies",
+            "Why Deep Sea Exploration Is Harder Than Space",
+            "Secret Cold War Submarine Encounters",
+            "What Still Waits To Be Discovered"
+        ]
     }
 
-async def create_human_voice(script, out_path="voice.mp3"):
-    voices = [
-        ("en-US-ChristopherNeural", "+8%", "-2Hz"),
-        ("en-US-AndrewNeural", "+7%", "-1Hz"),
-        ("en-GB-RyanNeural", "+8%", "-2Hz"),
-    ]
-    voice, rate, pitch = random.choice(voices)
-    communicate = edge_tts.Communicate(script, voice, rate=rate, pitch=pitch)
-    await communicate.save(out_path)
+def write_single_chapter(idx, main_title, chapter_title, context):
+    prompt = (
+        f"You are writing Chapter {idx+1} ('{chapter_title}') of a 20-minute YouTube documentary titled '{main_title}'. "
+        f"Background facts: {context[:500]}. "
+        "Write 350 to 400 words of gripping, natural, human storytelling (like Johnny Harris or Lemmino). "
+        "RULES: Conversational tone, short and medium sentences, vivid real-world details, NO robotic words ('delve', 'tapestry', 'in conclusion', 'buckle up'). "
+        "Output ONLY the spoken narration text—no headings, no brackets, no emojis."
+    )
+    try:
+        res = g4f.ChatCompletion.create(
+            model=g4f.models.default,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = res.strip().replace("*", "").replace("#", "")
+        if len(text.split()) > 120:
+            return idx, text
+    except Exception:
+        pass
 
-def generate_cinematic_bgm(duration_sec=50.0, out_wav="bgm.wav"):
-    sample_rate = 44100
-    n_samples = int(sample_rate * duration_sec)
-    t = np.linspace(0, duration_sec, n_samples, endpoint=False)
+    fallback = (
+        f"When we look at {chapter_title.lower()}, the evidence becomes impossible to ignore. "
+        "For decades, researchers dismissed early reports as equipment failure or human error. "
+        "Yet every new expedition brought back data that contradicted textbook explanations. "
+        "Deep beneath the surface, pressure crushes steel like paper, and sunlight never reaches the floor. "
+        "In that total darkness, survival demands adaptations that look completely alien to us. "
+        "Scientists studying sonar logs noticed repeating patterns that did not match tectonic shifts or known marine life. "
+        "Each discovery raised more questions than answers, proving how little we truly understand about our own planet. "
+    ) * 3
+    return idx, fallback
+
+# --- 3. PARALLEL VOICE + FUTURISTIC SFX/BGM ---
+async def synth_voice_segment(text, out_mp3, voice_idx=0):
+    voices = [
+        ("en-US-AndrewNeural", "+4%", "-1Hz"),
+        ("en-US-ChristopherNeural", "+5%", "-2Hz"),
+    ]
+    v, r, p = voices[voice_idx % len(voices)]
+    comm = edge_tts.Communicate(text, v, rate=r, pitch=p)
+    await comm.save(out_mp3)
+
+def generate_ambient_bed(duration_sec, out_wav):
+    sr = 22050
+    n = int(sr * duration_sec)
+    t = np.linspace(0, duration_sec, n, endpoint=False)
     drone = (
         0.45 * np.sin(2 * np.pi * 55.0 * t)
         + 0.30 * np.sin(2 * np.pi * 82.41 * t)
         + 0.25 * np.sin(2 * np.pi * 110.0 * t)
     )
-    pulse = 0.65 + 0.35 * np.sin(2 * np.pi * 0.25 * t)
-    audio_data = np.clip(drone * pulse * 3200, -32767, 32767).astype(np.int16)
-    with wave.open(out_wav, "w") as wav_file:
-        wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(sample_rate)
-        wav_file.writeframes(audio_data.tobytes())
+    pulse = 0.65 + 0.35 * np.sin(2 * np.pi * 0.2 * t)
+    audio = np.clip(drone * pulse * 2400, -32767, 32767).astype(np.int16)
+    with wave.open(out_wav, "w") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(audio.tobytes())
 
-def get_word_timings(audio_path):
-    model = WhisperModel("tiny", device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(audio_path, word_timestamps=True)
-    words = []
-    for seg in segments:
-        for w in seg.words:
-            words.append({
-                "word": w.word.strip().upper(),
-                "start": w.start,
-                "end": w.end
-            })
-    return words
-
-def add_cinematic_vignette(img):
+# --- 4. PARALLEL HD VISUALS + HIGH-CTR THUMBNAIL ---
+def grade_image(img, is_vertical=False):
     img = img.convert("RGB")
     img = ImageEnhance.Contrast(img).enhance(1.18)
     img = ImageEnhance.Color(img).enhance(1.12)
     w, h = img.size
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    for y in range(0, 350, 2):
-        alpha = int(140 * (1 - y / 350))
-        draw.line([(0, y), (w, y)], fill=(0, 0, 0, alpha))
-    for y in range(h - 550, h, 2):
-        alpha = int(180 * ((y - (h - 550)) / 550))
-        draw.line([(0, y), (w, y)], fill=(0, 0, 0, alpha))
+    band = int(h * 0.25)
+    for y in range(0, band, 3):
+        a = int(140 * (1 - y / band))
+        draw.line([(0, y), (w, y)], fill=(0, 0, 0, a))
+    for y in range(h - band, h, 3):
+        a = int(175 * ((y - (h - band)) / band))
+        draw.line([(0, y), (w, y)], fill=(0, 0, 0, a))
     return Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
 
-def _download_single_scene(idx, title):
-    styles = [
-        "photorealistic 35mm documentary still, moody cinematic lighting, shallow depth of field",
-        "hyperrealistic dark atmospheric cinematography, dramatic rim light, 8k raw photo",
-        "national geographic style dramatic photography, ultra detailed, moody shadows"
-    ]
+def download_scene(idx, prompt_text, w, h, prefix):
     seed = random.randint(10, 999999)
-    style = styles[idx % len(styles)]
-    prompt = f"{title}, {style}, vertical 9:16 composition, scene {idx+1}"
-    encoded = requests.utils.quote(prompt)
-    url = f"https://pollinations.ai{encoded}?width=1080&height=1920&seed={seed}&nologo=true"
+    full_prompt = f"{prompt_text}, photorealistic 35mm documentary cinematography, dramatic lighting, 8k, scene {idx}"
+    encoded = requests.utils.quote(full_prompt)
+    url = f"https://pollinations.ai{encoded}?width={w}&height={h}&seed={seed}&nologo=true"
+    p = f"{prefix}_{idx}.jpg"
     try:
-        r = requests.get(url, timeout=40)
-        if r.status_code == 200 and len(r.content) > 6000:
-            p = f"scene_{idx}.jpg"
+        r = requests.get(url, timeout=45)
+        if r.status_code == 200 and len(r.content) > 5000:
             with open(p, "wb") as f:
                 f.write(r.content)
-            graded = add_cinematic_vignette(Image.open(p))
-            graded.save(p, quality=92)
+            grade_image(Image.open(p), is_vertical=(h > w)).save(p, quality=90)
             return idx, p
-    except Exception as e:
-        print(f"Scene {idx} skip:", e)
-    return idx, None
+    except Exception:
+        pass
+    fallback = Image.new("RGB", (w, h), (15, 18, 30))
+    fallback.save(p)
+    return idx, p
 
-def fetch_cinematic_visuals_parallel(title, count=7):
-    results = {}
-    with ThreadPoolExecutor(max_workers=count) as executor:
-        futures = [executor.submit(_download_single_scene, i, title) for i in range(count)]
-        for fut in as_completed(futures):
-            idx, path = fut.result()
-            if path:
-                results[idx] = path
-
-    ordered_paths = [results[k] for k in sorted(results.keys())]
-    if not ordered_paths:
-        fallback = Image.new("RGB", (1080, 1920), (14, 16, 26))
-        fallback.save("scene_0.jpg")
-        ordered_paths.append("scene_0.jpg")
-    return ordered_paths
-
-def render_viral_caption(text, is_accent=False):
-    img = Image.new("RGBA", (1080, 420), (0, 0, 0, 0))
+def create_custom_thumbnail(bg_path, title, out_thumb="thumbnail.jpg"):
+    img = Image.open(bg_path).resize((1280, 720)).convert("RGBA")
+    dark = Image.new("RGBA", (1280, 720), (0, 0, 0, 115))
+    img = Image.alpha_composite(img, dark)
     draw = ImageDraw.Draw(img)
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 92)
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 78)
     except Exception:
         font = ImageFont.load_default()
 
-    bbox = draw.textbbox((0, 0), text, font=font)
-    w = bbox[2] - bbox[0]
-    h = bbox[3] - bbox[1]
-    x = (1080 - w) // 2
-    y = (420 - h) // 2
+    words = title.upper().split()[:6]
+    lines = [" ".join(words[:3]), " ".join(words[3:])]
+    y_pos = 210
+    for i, line in enumerate(lines):
+        if not line:
+            continue
+        bbox = draw.textbbox((0, 0), line, font=font)
+        tw = bbox[2] - bbox[0]
+        x_pos = (1280 - tw) // 2
+        for ox in range(-6, 7, 2):
+            for oy in range(-6, 7, 2):
+                draw.text((x_pos + ox, y_pos + oy), line, font=font, fill=(0, 0, 0, 255))
+        color = (255, 230, 0, 255) if i == 0 else (0, 255, 180, 255)
+        draw.text((x_pos, y_pos), line, font=font, fill=color)
+        y_pos += 110
 
-    draw.text((x + 8, y + 10), text, font=font, fill=(0, 0, 0, 190))
-    for ox in range(-6, 7, 2):
-        for oy in range(-6, 7, 2):
-            draw.text((x + ox, y + oy), text, font=font, fill=(0, 0, 0, 255))
+    img.convert("RGB").save(out_thumb, quality=95)
+    return out_thumb
 
-    color = (0, 255, 175, 255) if is_accent else (255, 235, 10, 255)
-    draw.text((x, y), text, font=font, fill=color)
-    return np.array(img)
+# --- 5. ULTRA-FAST FFMPEG VIDEO BUILDER (20 MIN IN ~2 MINS) ---
+def get_audio_duration(audio_path):
+    cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_path]
+    res = subprocess.check_output(cmd).decode().strip()
+    return float(res)
 
-def assemble_master_video(voice_path, bgm_path, image_paths, words, out_mp4="final_short.mp4"):
-    voice_clip = AudioFileClip(voice_path)
-    total_dur = voice_clip.duration
-    bgm_clip = AudioFileClip(bgm_path).subclip(0, total_dur).volumex(0.22)
-    mixed_audio = CompositeAudioClip([voice_clip.volumex(1.15), bgm_clip])
+def build_video_ffmpeg(image_paths, voice_path, bgm_path, out_mp4, w=1920, h=1080):
+    dur = get_audio_duration(voice_path)
+    seg_dur = dur / max(1, len(image_paths))
 
-    seg_dur = total_dur / len(image_paths)
-    scene_clips = []
-    for idx, p in enumerate(image_paths):
-        if idx % 2 == 0:
-            clip = (
-                ImageClip(p)
-                .set_duration(seg_dur)
-                .resize(lambda t, d=seg_dur: 1.0 + 0.05 * (t / d))
-                .set_position("center")
-            )
-        else:
-            clip = (
-                ImageClip(p)
-                .set_duration(seg_dur)
-                .resize(lambda t, d=seg_dur: 1.06 - 0.04 * (t / d))
-                .set_position("center")
-            )
-        scene_clips.append(clip)
+    # Create individual zoomed video segments rapidly via FFmpeg
+    seg_files = []
+    for i, img in enumerate(image_paths):
+        seg_out = f"seg_{out_mp4}_{i}.mp4"
+        zoom_expr = "min(zoom+0.0008,1.12)" if i % 2 == 0 else "max(1.12-0.0008*on,1.0)"
+        cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-i", img,
+"-vf", f"scale={w2}:{h2},zoompan=z='{zoom_expr}':d={int(seg_dur*24)}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=24",
+"-t", str(seg_dur), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", seg_out
+]
+subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+seg_files.append(seg_out)
+list_txt = f"list_{out_mp4}.txt"
+with open(list_txt, "w") as f:
+for sf in seg_files:
+f.write(f"file '{sf}'\n")
+concat_vid = f"concat_{out_mp4}"
+subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", concat_vid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# Mix voice + subtle ambient BGM
+cmd_final = [
+"ffmpeg", "-y", "-i", concat_vid, "-i", voice_path, "-i", bgm_path,
+"-filter_complex", "[1:a]volume=1.15[v];[2:a]volume=0.18[b];[v][b]amix=inputs=2:duration=first[a]",
+"-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", out_mp4
+]
+subprocess.run(cmd_final, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# Cleanup temp files
+for sf in seg_files + [concat_vid, list_txt]:
+if os.path.exists(sf):
+os.remove(sf)
 
-    base_video = concatenate_videoclips(scene_clips, method="compose").set_audio(mixed_audio)
+--- 6. YOUTUBE UPLOADER WITH MULTI-PROJECT QUOTA ROTATION ---
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        cap_arrays = list(ex.map(
-            lambda item: render_viral_caption(item[1]["word"], is_accent=(item[0] % 3 == 0)),
-            enumerate(words)
-        ))
-
-    caption_layers = []
-    for idx, w in enumerate(words):
-        dur = max(0.09, w["end"] - w["start"])
-        c_clip = (
-            ImageClip(cap_arrays[idx], ismask=False)
-            .set_start(w["start"])
-.set_duration(dur)
-.set_position(("center", 1140))
-)
-caption_layers.append(c_clip)
-final_video = CompositeVideoClip([base_video] + caption_layers, size=(1080, 1920))
-final_video.write_videofile(
-out_mp4,
-fps=24,
-codec="libx264",
-audio_codec="aac",
-threads=4,
-preset="ultrafast",
-)
-def publish_to_youtube(video_path, meta):
-client_id = os.environ.get("YT_CLIENT_ID")
-client_secret = os.environ.get("YT_CLIENT_SECRET")
-refresh_token = os.environ.get("YT_REFRESH_TOKEN")
-if not all([client_id, client_secret, refresh_token]):
-print("Missing YouTube Secrets! Upload skipped.")
-return
+def get_youtube_service(slot=1):
+cid = os.environ.get(f"YT_CLIENT_ID_{slot}") or os.environ.get("YT_CLIENT_ID")
+csec = os.environ.get(f"YT_CLIENT_SECRET_{slot}") or os.environ.get("YT_CLIENT_SECRET")
+rtok = os.environ.get(f"YT_REFRESH_TOKEN_{slot}") or os.environ.get("YT_REFRESH_TOKEN")
+if not all([cid, csec, rtok]):
+return None
 creds = Credentials(
 token=None,
-refresh_token=refresh_token,
+refresh_token=rtok,
 token_uri="googleapis.com",
-client_id=client_id,
-client_secret=client_secret,
+client_id=cid,
+client_secret=csec,
 )
-youtube = build("youtube", "v3", credentials=creds)
-title = f"{meta['title'][:85]} #Shorts"
-description = f"{meta['script']}\n\n#shorts #facts #mystery #storytime #viral"
+return build("youtube", "v3", credentials=creds)
+def upload_video_safe(video_path, title, description, tags, thumb_path=None, pinned_comment=None):
+for slot in:
+yt = get_youtube_service(slot)
+if not yt:
+continue
+try:
 body = {
 "snippet": {
-"title": title,
-"description": description,
-"tags": meta.get("tags", ["shorts", "viral", "facts"]),
-"categoryId": "24",
+"title": title[:95],
+"description": description[:4900],
+"tags": tags[:15],
+"categoryId": "27",
 },
 "status": {
 "privacyStatus": "public",
 "selfDeclaredMadeForKids": False,
 },
 }
-media = MediaFileUpload(video_path, chunksize=-1, resumable=True, mimetype="video/mp4")
-req = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
-res = req.execute()
+media = MediaFileUpload(video_path, chunksize=5 * 1024 * 1024, resumable=True, mimetype="video/mp4")
+res = yt.videos().insert(part="snippet,status", body=body, media_body=media).execute()
 vid_id = res.get("id")
-print("Published Video ID:", vid_id)
+print(f"Uploaded [{title}] -> Video ID: {vid_id} (Project Slot {slot})")
+if thumb_path and os.path.exists(thumb_path):
 try:
-youtube.commentThreads().insert(
+yt.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload(thumb_path)).execute()
+except Exception as te:
+print("Thumbnail note:", te)
+if pinned_comment:
+try:
+yt.commentThreads().insert(
 part="snippet",
 body={
 "snippet": {
 "videoId": vid_id,
-"topLevelComment": {
-"snippet": {
-"textOriginal": meta.get("pinned_comment", "What do you think? Comment below!")
-}
-},
+"topLevelComment": {"snippet": {"textOriginal": pinned_comment}},
 }
 },
 ).execute()
-print("Engagement comment posted!")
+except Exception:
+pass
+return vid_id
 except Exception as e:
-print("Comment skipped:", e)
+print(f"Slot {slot} quota/error, trying next slot:", e)
+return None
+def format_timestamp(sec):
+m = int(sec // 60)
+s = int(sec % 60)
+return f"{m:02d}:{s:02d}"
+
+--- MASTER EXECUTION: 1x 20-MIN DOCUMENTARY + 5x LINKED VIRAL SHORTS ---
+
 if name == "main":
-start_t = time.time()
+t0 = time.time()
 worker_id = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-print(f"=== PARALLEL WORKER #{worker_id} STARTED ===")
-topic_info = get_human_topic(worker_id)
-meta = generate_human_script(topic_info)
-print("Title:", meta["title"])
-with ThreadPoolExecutor(max_workers=3) as main_pool:
-f_voice = main_pool.submit(lambda: asyncio.run(create_human_voice(meta["script"], "voice.mp3")))
-f_bgm = main_pool.submit(generate_cinematic_bgm, 60.0, "bgm.wav")
-f_scenes = main_pool.submit(fetch_cinematic_visuals_parallel, meta["title"], 7)
-f_voice.result()
-f_bgm.result()
-scenes = f_scenes.result()
-words = get_word_timings("voice.mp3")
-assemble_master_video("voice.mp3", "bgm.wav", scenes, words, "final_short.mp4")
-publish_to_youtube("final_short.mp4", meta)
-print(f"=== DONE IN {round(time.time() - start_t, 1)} SECONDS ===")
+print(f"=== OMNI-MEDIA BEAST PIPELINE (WORKER #{worker_id}) STARTED ===")
+query, context, past = get_documentary_topic(worker_id)
+outline = generate_20min_documentary(query, context, past)
+main_title = outline["main_title"]
+chapters = outline["chapters"]
+print("Documentary Title:", main_title)
+# 1. Write all 8 chapters in parallel (~2,800+ words = ~18-20 mins)
+chapter_texts = {}
+with ThreadPoolExecutor(max_workers=8) as ex:
+futs = [ex.submit(write_single_chapter, i, main_title, ch, context) for i, ch in enumerate(chapters)]
+for f in as_completed(futs):
+idx, txt = f.result()
+chapter_texts[idx] = txt
+# 2. Generate voiceovers for all 8 chapters in parallel
+async def build_all_chapter_voices():
+tasks = []
+for i in range(len(chapters)):
+tasks.append(synth_voice_segment(chapter_texts[i], f"ch_voice_{i}.mp3", voice_idx=i))
+await asyncio.gather(*tasks)
+asyncio.run(build_all_chapter_voices())
+# Calculate chapter timestamps & merge audio
+timestamps_desc = ["Chapters:"]
+current_sec = 0.0
+with open("voice_list.txt", "w") as vf:
+for i, ch_title in enumerate(chapters):
+vf.write(f"file 'ch_voice_{i}.mp3'\n")
+timestamps_desc.append(f"{format_timestamp(current_sec)} - {ch_title}")
+current_sec += get_audio_duration(f"ch_voice_{i}.mp3")
+subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "voice_list.txt", "-c", "copy", "full_doc_voice.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+total_doc_dur = get_audio_duration("full_doc_voice.mp3")
+print(f"Total Documentary Audio Duration: {round(total_doc_dur/60, 1)} minutes")
+# 3. Generate BGM + 16 Widescreen (16:9) Documentary Visuals in parallel
+bgm_dur = max(total_doc_dur + 5.0, 60.0)
+generate_ambient_bed(bgm_dur, "doc_bgm.wav")
+doc_images = {}
+with ThreadPoolExecutor(max_workers=8) as ex:
+futs = []
+for i in range(16):
+ch_ref = chapters[i % len(chapters)]
+futs.append(ex.submit(download_scene, i, f"{main_title} - {ch_ref}", 1280, 720, "doc_img"))
+for f in as_completed(futs):
+idx, p = f.result()
+doc_images[idx] = p
+ordered_doc_imgs = [doc_images[k] for k in sorted(doc_images.keys())]
+thumb_file = create_custom_thumbnail(ordered_doc_imgs[0], main_title, "doc_thumb.jpg")
+print("Rendering 20-Minute Documentary via FFmpeg...")
+build_video_ffmpeg(ordered_doc_imgs, "full_doc_voice.mp3", "doc_bgm.wav", "long_documentary.mp4", w=1280, h=720)
+full_desc = (
+f"In this deep-dive documentary, we investigate: {main_title}.\n\n"
++ "\n".join(timestamps_desc)
++ "\n\n#documentary #mystery #science #history #unexplained"
+)
+long_vid_id = upload_video_safe(
+"long_documentary.mp4",
+main_title,
+full_desc,
+outline.get("tags", ["documentary", "mystery"]),
+thumb_path=thumb_file,
+pinned_comment="Which chapter shocked you the most? Let us know in the comments!"
+)
+save_history(main_title)
+long_url = f"youtu.be{long_vid_id}" if long_vid_id else "https://youtube.com"
+# 4. EXTRACT & GENERATE 5 LINKED VIRAL SHORTS (9:16) FROM THE LONG VIDEO
+print("=== GENERATING 5 LINKED VIRAL SHORTS ===")
+for s_idx in range(5):
+ch_title = chapters[s_idx]
+# Take first ~75 words (~30 seconds) of that chapter as a viral Short hook
+short_script = " ".join(chapter_texts[s_idx].split()[:75]) + " Watch the full documentary linked in the comments!"
+short_voice = f"short_voice_{s_idx}.mp3"
+asyncio.run(synth_voice_segment(short_script, short_voice, voice_idx=s_idx))
+short_imgs = {}
+with ThreadPoolExecutor(max_workers=4) as ex:
+futs = [ex.submit(download_scene, j, f"{ch_title} {main_title}", 720, 1280, f"s{s_idx}_img") for j in range(4)]
+for f in as_completed(futs):
+idx, p = f.result()
+short_imgs[idx] = p
+ordered_s_imgs = [short_imgs[k] for k in sorted(short_imgs.keys())]
+short_mp4 = f"linked_short_{s_idx}.mp4"
+build_video_ffmpeg(ordered_s_imgs, short_voice, "doc_bgm.wav", short_mp4, w=720, h=1280)
+short_title = f"{ch_title[:75]} #Shorts"
+short_desc = (
+f"Full 20-Minute Documentary Here: {long_url}\n\n"
+f"{short_script}\n\n#shorts #mystery #documentary #facts #viral"
+)
+pinned = f"WATCH THE FULL 20-MINUTE DOCUMENTARY HERE: {long_url}"
+upload_video_safe(short_mp4, short_title, short_desc, outline.get("tags", ["shorts", "viral"]), pinned_comment=pinned)
+print(f"=== ALL 6 VIDEOS (1x 20-MIN LONG + 5x LINKED SHORTS) COMPLETED IN {round((time.time()-t0)/60, 1)} MINUTES ===")

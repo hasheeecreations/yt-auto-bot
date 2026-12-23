@@ -201,3 +201,6 @@ if __name__ == "__main__":
 
     print("6. Uploading to YouTube...")
     upload_to_youtube("final_short.mp4", topic.title(), script)
+    url = f"https://pollinations.ai{requests.utils.quote(prompt)}?width=1080&height=1920&seed={seed}&nologo=true"
+token_uri="https://googleapis.com",
+

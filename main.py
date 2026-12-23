@@ -1,16 +1,19 @@
 import os
+import sys
 import json
 import math
+import time
 import asyncio
 import random
 import wave
 import struct
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 import g4f
 import edge_tts
 import wikipedia
 from duckduckgo_search import DDGS
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 import numpy as np
 from faster_whisper import WhisperModel
 from moviepy.editor import (
@@ -24,46 +27,55 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-# --- ENGINE 1 & 2: LIVE TREND + WIKIPEDIA FACT VERIFIER ---
-def get_human_topic():
+# --- 1. PARALLEL TREND + FACT RESEARCH ---
+def get_human_topic(worker_id=1):
     seeds = [
         "unexplained deep sea anomalies",
         "dark psychology tricks human mind",
-        "bizarre historical events they dont teach in school",
+        "bizarre historical events never taught",
         "terrifying space facts scientists discovered",
-        "strange human body facts you never knew"
+        "strange human body facts you never knew",
+        "creepiest unsolved mysteries in the world"
     ]
+    random.seed(time.time() + worker_id * 100)
     query = random.choice(seeds)
     context_bits = []
-    try:
-        with DDGS() as ddgs:
-            results = list(ddgs.text(query, max_results=3))
-            for r in results:
-                context_bits.append(r.get("body", ""))
-    except Exception as e:
-        print("DDGS skip:", e)
 
-    try:
-        wiki_hits = wikipedia.search(query, results=2)
-        if wiki_hits:
-            summary = wikipedia.summary(wiki_hits[0], sentences=2)
-            context_bits.append(summary)
-    except Exception as e:
-        print("Wiki skip:", e)
+    def fetch_ddgs():
+        try:
+            with DDGS() as ddgs:
+                results = list(ddgs.text(query, max_results=3))
+                return " ".join([r.get("body", "") for r in results])
+        except Exception:
+            return ""
+
+    def fetch_wiki():
+        try:
+            hits = wikipedia.search(query, results=2)
+            if hits:
+                return wikipedia.summary(hits[0], sentences=2)
+        except Exception:
+            return ""
+        return ""
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f1 = ex.submit(fetch_ddgs)
+        f2 = ex.submit(fetch_wiki)
+        context_bits.extend([f1.result(), f2.result()])
 
     combined = " ".join(context_bits)[:450]
     return f"Topic: {query}. Real facts context: {combined}"
 
-# --- ENGINE 3: 0% ROBOTIC HUMAN STORYTELLER + SEO ENGINE ---
+# --- 2. 0% ROBOTIC HUMAN STORYTELLER + SEO ---
 def generate_human_script(topic_context):
     prompt = (
-        f"You are an elite viral YouTube Shorts storyteller (like Zack D. Films or Johnny Harris). "
-        f"Using this info: '{topic_context}', write a gripping 38-second script. "
-        "CRITICAL RULES FOR HUMAN TONE: "
-        "1. Write like a real person talking to a friend—use natural rhythm, curiosity gaps, and simple punchy words. "
-        "2. NEVER use robotic AI words like 'delve', 'tapestry', 'in conclusion', 'buckle up', 'imagine a world', or 'unveil'. "
-        "3. Start with an immediate 2-second pattern-interrupt hook. "
-        "4. Output ONLY valid JSON with keys: 'title', 'script', 'tags', 'pinned_comment'. "
+        f"You are an elite viral YouTube Shorts storyteller (like Zack D. Films). "
+        f"Using this info: '{topic_context}', write a gripping 35-second script. "
+        "RULES: "
+        "1. Write like a real person talking to a friend—natural rhythm, curiosity gaps, simple punchy words. "
+        "2. NEVER use robotic AI clichés like 'delve', 'tapestry', 'in conclusion', 'buckle up', or 'unveil'. "
+        "3. Start with an immediate 2-second hook. "
+        "4. Return ONLY valid JSON with keys: 'title', 'script', 'tags', 'pinned_comment'. "
         "5. 'script' must contain ONLY spoken words (no hashtags, no emojis, no brackets)."
     )
     try:
@@ -83,7 +95,7 @@ def generate_human_script(topic_context):
         print("Storyteller fallback:", e)
 
     return {
-        "title": "Why You Should Never Look Up In This Forest",
+        "title": "The Deepest Sound Ever Recorded In The Ocean",
         "script": (
             "In 1997, underwater microphones in the Pacific picked up a sound so loud it was heard three thousand miles away. "
             "Scientists called it The Bloop. At first, they thought it was a secret military test. "
@@ -94,41 +106,35 @@ def generate_human_script(topic_context):
         "pinned_comment": "Do you think something huge is still down there? Tell me below!"
     }
 
-# --- ENGINE 4: NATURAL HUMAN VOICEOVER (EDGE-TTS) ---
+# --- 3. PARALLEL VOICE + BGM GENERATION ---
 async def create_human_voice(script, out_path="voice.mp3"):
-    # Natural conversational voices
     voices = [
-        ("en-US-ChristopherNeural", "+6%", "-2Hz"),
-        ("en-US-AndrewNeural", "+5%", "-1Hz"),
-        ("en-GB-RyanNeural", "+6%", "-2Hz"),
+        ("en-US-ChristopherNeural", "+8%", "-2Hz"),
+        ("en-US-AndrewNeural", "+7%", "-1Hz"),
+        ("en-GB-RyanNeural", "+8%", "-2Hz"),
     ]
     voice, rate, pitch = random.choice(voices)
     communicate = edge_tts.Communicate(script, voice, rate=rate, pitch=pitch)
     await communicate.save(out_path)
 
-# --- ENGINE 5 & 6: PROCEDURAL CINEMATIC BGM + WHOOSH SFX GENERATOR ---
-def generate_cinematic_bgm(duration_sec, out_wav="bgm.wav"):
+def generate_cinematic_bgm(duration_sec=50.0, out_wav="bgm.wav"):
     sample_rate = 44100
     n_samples = int(sample_rate * duration_sec)
+    t = np.linspace(0, duration_sec, n_samples, endpoint=False)
+    drone = (
+        0.45 * np.sin(2 * np.pi * 55.0 * t)
+        + 0.30 * np.sin(2 * np.pi * 82.41 * t)
+        + 0.25 * np.sin(2 * np.pi * 110.0 * t)
+    )
+    pulse = 0.65 + 0.35 * np.sin(2 * np.pi * 0.25 * t)
+    audio_data = np.clip(drone * pulse * 3200, -32767, 32767).astype(np.int16)
     with wave.open(out_wav, "w") as wav_file:
         wav_file.setnchannels(1)
         wav_file.setsampwidth(2)
         wav_file.setframerate(sample_rate)
-        frames = bytearray()
-        for i in range(n_samples):
-            t = i / sample_rate
-            # Deep dark sub-bass + subtle atmospheric pulse
-            drone = (
-                0.45 * math.sin(2 * math.pi * 55.0 * t)
-                + 0.30 * math.sin(2 * math.pi * 82.41 * t)
-                + 0.25 * math.sin(2 * math.pi * 110.0 * t)
-            )
-            pulse = 0.65 + 0.35 * math.sin(2 * math.pi * 0.25 * t)
-            val = int(max(-32767, min(32767, drone * pulse * 3200)))
-            frames.extend(struct.pack("<h", val))
-        wav_file.writeframes(frames)
+        wav_file.writeframes(audio_data.tobytes())
 
-# --- ENGINE 7: EXACT WORD TIMESTAMPS (FASTER-WHISPER) ---
+# --- 4. EXACT WORD TIMESTAMPS (FASTER-WHISPER) ---
 def get_word_timings(audio_path):
     model = WhisperModel("tiny", device="cpu", compute_type="int8")
     segments, _ = model.transcribe(audio_path, word_timestamps=True)
@@ -142,7 +148,7 @@ def get_word_timings(audio_path):
             })
     return words
 
-# --- ENGINE 8, 9 & 10: MULTI-SCENE 8K AI VISUALS + CINEMATIC VIGNETTE ---
+# --- 5. PARALLEL 7-SCENE AI VISUAL DOWNLOADER (ALL AT ONCE) ---
 def add_cinematic_vignette(img):
     img = img.convert("RGB")
     img = ImageEnhance.Contrast(img).enhance(1.18)
@@ -150,56 +156,61 @@ def add_cinematic_vignette(img):
     w, h = img.size
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    # Dark top & bottom gradient for readability
-    for y in range(h):
-        alpha = 0
-        if y < 350:
-            alpha = int(140 * (1 - y / 350))
-        elif y > h - 550:
-            alpha = int(180 * ((y - (h - 550)) / 550))
-        if alpha > 0:
-            draw.line([(0, y), (w, y)], fill=(0, 0, 0, alpha))
-    combined = Image.alpha_composite(img.convert("RGBA"), overlay)
-    return combined.convert("RGB")
+    for y in range(0, 350, 2):
+        alpha = int(140 * (1 - y / 350))
+        draw.line([(0, y), (w, y)], fill=(0, 0, 0, alpha))
+    for y in range(h - 550, h, 2):
+        alpha = int(180 * ((y - (h - 550)) / 550))
+        draw.line([(0, y), (w, y)], fill=(0, 0, 0, alpha))
+    return Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
 
-def fetch_cinematic_visuals(title, count=7):
-    paths = []
+def _download_single_scene(idx, title):
     styles = [
         "photorealistic 35mm documentary still, moody cinematic lighting, shallow depth of field",
         "hyperrealistic dark atmospheric cinematography, dramatic rim light, 8k raw photo",
         "national geographic style dramatic photography, ultra detailed, moody shadows"
     ]
-    for i in range(count):
-        seed = random.randint(10, 999999)
-        style = styles[i % len(styles)]
-        prompt = f"{title}, {style}, vertical 9:16 composition, scene {i+1}"
-        encoded = requests.utils.quote(prompt)
-        url = f"https://pollinations.ai{encoded}?width=1080&height=1920&seed={seed}&nologo=true"
-        try:
-            r = requests.get(url, timeout=40)
-            if r.status_code == 200 and len(r.content) > 6000:
-                p = f"scene_{i}.jpg"
-                with open(p, "wb") as f:
-                    f.write(r.content)
-                graded = add_cinematic_vignette(Image.open(p))
-                graded.save(p, quality=95)
-                paths.append(p)
-        except Exception as e:
-            print(f"Scene {i} retry:", e)
+    seed = random.randint(10, 999999)
+    style = styles[idx % len(styles)]
+    prompt = f"{title}, {style}, vertical 9:16 composition, scene {idx+1}"
+    encoded = requests.utils.quote(prompt)
+    url = f"https://pollinations.ai{encoded}?width=1080&height=1920&seed={seed}&nologo=true"
+    try:
+        r = requests.get(url, timeout=40)
+        if r.status_code == 200 and len(r.content) > 6000:
+            p = f"scene_{idx}.jpg"
+            with open(p, "wb") as f:
+                f.write(r.content)
+            graded = add_cinematic_vignette(Image.open(p))
+            graded.save(p, quality=92)
+            return idx, p
+    except Exception as e:
+        print(f"Scene {idx} skip:", e)
+    return idx, None
 
-    if not paths:
+def fetch_cinematic_visuals_parallel(title, count=7):
+    results = {}
+    with ThreadPoolExecutor(max_workers=count) as executor:
+        futures = [executor.submit(_download_single_scene, i, title) for i in range(count)]
+        for fut in as_completed(futures):
+            idx, path = fut.result()
+            if path:
+                results[idx] = path
+
+    ordered_paths = [results[k] for k in sorted(results.keys())]
+    if not ordered_paths:
         fallback = Image.new("RGB", (1080, 1920), (14, 16, 26))
         fallback.save("scene_0.jpg")
-        paths.append("scene_0.jpg")
-    return paths
+        ordered_paths.append("scene_0.jpg")
+    return ordered_paths
 
-# --- ENGINE 11 & 12: DYNAMIC POP-UP CAPTIONS + CAMERA MOTION ---
+# --- 6. PARALLEL CAPTION RENDERING + VIDEO ASSEMBLY ---
 def render_viral_caption(text, is_accent=False):
     img = Image.new("RGBA", (1080, 420), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     try:
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 92)
-    except:
+    except Exception:
         font = ImageFont.load_default()
 
     bbox = draw.textbbox((0, 0), text, font=font)
@@ -208,11 +219,9 @@ def render_viral_caption(text, is_accent=False):
     x = (1080 - w) // 2
     y = (420 - h) // 2
 
-    # Soft drop shadow
     draw.text((x + 8, y + 10), text, font=font, fill=(0, 0, 0, 190))
-    # Crisp black outline
-    for ox in range(-7, 8):
-        for oy in range(-7, 8):
+    for ox in range(-6, 7, 2):
+        for oy in range(-6, 7, 2):
             draw.text((x + ox, y + oy), text, font=font, fill=(0, 0, 0, 255))
 
     color = (0, 255, 175, 255) if is_accent else (255, 235, 10, 255)
@@ -228,48 +237,51 @@ def assemble_master_video(voice_path, bgm_path, image_paths, words, out_mp4="fin
     seg_dur = total_dur / len(image_paths)
     scene_clips = []
     for idx, p in enumerate(image_paths):
-        # Alternate zoom-in and slow pan-zoom for non-robotic dynamic feel
         if idx % 2 == 0:
             clip = (
                 ImageClip(p)
                 .set_duration(seg_dur)
-                .resize(lambda t: 1.0 + 0.05 * (t / seg_dur))
+                .resize(lambda t, d=seg_dur: 1.0 + 0.05 * (t / d))
                 .set_position("center")
             )
         else:
             clip = (
                 ImageClip(p)
                 .set_duration(seg_dur)
-                .resize(lambda t: 1.06 - 0.04 * (t / seg_dur))
+                .resize(lambda t, d=seg_dur: 1.06 - 0.04 * (t / d))
                 .set_position("center")
             )
         scene_clips.append(clip)
 
     base_video = concatenate_videoclips(scene_clips, method="compose").set_audio(mixed_audio)
 
-    caption_layers = []
-    for idx, w in enumerate(words):
-        dur = max(0.09, w["end"] - w["start"])
-        arr = render_viral_caption(w["word"], is_accent=(idx % 3 == 0))
-        c_clip = (
-            ImageClip(arr, ismask=False)
-            .set_start(w["start"])
+    # Render all caption frames in parallel
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        cap_arrays = list(ex.map(
+lambda item: render_viral_caption(item[1]["word"], is_accent=(item[0] % 3 == 0)),
+enumerate(words)
+))
+caption_layers = []
+for idx, w in enumerate(words):
+dur = max(0.09, w["end"] - w["start"])
+c_clip = (
+ImageClip(cap_arrays[idx], ismask=False)
+.set_start(w["start"])
 .set_duration(dur)
-.resize(lambda t, d=dur: 0.92 + 0.10 * min(1.0, t / max(0.05, d * 0.35)))
 .set_position(("center", 1140))
 )
 caption_layers.append(c_clip)
 final_video = CompositeVideoClip([base_video] + caption_layers, size=(1080, 1920))
 final_video.write_videofile(
 out_mp4,
-fps=30,
+fps=24,
 codec="libx264",
 audio_codec="aac",
 threads=4,
 preset="ultrafast",
 )
 
---- ENGINE 13, 14, 15 & 16: SEO UPLOAD + AUTO ENGAGEMENT ---
+--- 7. YOUTUBE AUTO-UPLOAD + ENGAGEMENT ---
 
 def publish_to_youtube(video_path, meta):
 client_id = os.environ.get("YT_CLIENT_ID")
@@ -323,21 +335,21 @@ print("Engagement comment posted!")
 except Exception as e:
 print("Comment skipped:", e)
 if name == "main":
-print("[1/7] Fetching real-world trends & verified facts...")
-topic_info = get_human_topic()
-print("[2/7] Writing 0% robotic human story & SEO...")
+start_t = time.time()
+worker_id = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+print(f"=== PARALLEL WORKER #{worker_id} STARTED ===")
+topic_info = get_human_topic(worker_id)
 meta = generate_human_script(topic_info)
 print("Title:", meta["title"])
-print("[3/7] Generating natural human voiceover...")
-asyncio.run(create_human_voice(meta["script"], "voice.mp3"))
-print("[4/7] Synthesizing dark cinematic background music...")
-v_temp = AudioFileClip("voice.mp3")
-generate_cinematic_bgm(v_temp.duration + 1.0, "bgm.wav")
-v_temp.close()
-print("[5/7] Syncing millisecond word timestamps...")
+# Run Voiceover + BGM + 7 AI Images ALL AT THE SAME TIME!
+with ThreadPoolExecutor(max_workers=3) as main_pool:
+f_voice = main_pool.submit(lambda: asyncio.run(create_human_voice(meta["script"], "voice.mp3")))
+f_bgm = main_pool.submit(generate_cinematic_bgm, 60.0, "bgm.wav")
+f_scenes = main_pool.submit(fetch_cinematic_visuals_parallel, meta["title"], 7)
+f_voice.result()
+f_bgm.result()
+scenes = f_scenes.result()
 words = get_word_timings("voice.mp3")
-print("[6/7] Generating 7 cinematic 8K scenes + pop-up captions...")
-scenes = fetch_cinematic_visuals(meta["title"], count=7)
 assemble_master_video("voice.mp3", "bgm.wav", scenes, words, "final_short.mp4")
-print("[7/7] Uploading to YouTube & posting engagement comment...")
 publish_to_youtube("final_short.mp4", meta)
+print(f"=== DONE IN {round(time.time() - start_t, 1)} SECONDS ===")

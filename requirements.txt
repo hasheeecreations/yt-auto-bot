@@ -2,9 +2,11 @@ g4f
 edge-tts
 moviepy==1.0.3
 faster-whisper
+duckduckgo-search
 requests
 Pillow
 numpy<2.0.0
+pydub
 google-api-python-client
 google-auth-oauthlib
 google-auth-httplib2

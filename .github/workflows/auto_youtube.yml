@@ -3,7 +3,6 @@ name: 100% Free Parallel Auto YouTube Bot
 on:
   workflow_dispatch:
   schedule:
-    # Har roz 2 baar chalega (3x2 = 6 viral Shorts rozana auto-upload)
     - cron: '0 6,18 * * *'
 
 jobs:

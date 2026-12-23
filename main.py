@@ -142,8 +142,7 @@ def grade_image(img):
 def download_scene(idx, prompt_text, w, h, prefix):
     seed = random.randint(10, 999999)
     encoded = requests.utils.quote(f"{prompt_text}, photorealistic 35mm documentary cinematography, dramatic lighting, 8k, scene {idx}")
-    base_api = "https://" + "image.pollinations.ai/prompt/"
-    url = f"{base_api}{encoded}?width={w}&height={h}&seed={seed}&nologo=true"
+    url = f"https://pollinations.ai{encoded}?width={w}&height={h}&seed={seed}&nologo=true"
     p = f"{prefix}_{idx}.jpg"
     try:
         r = requests.get(url, timeout=45)
@@ -218,13 +217,11 @@ def get_youtube_service(slot=1):
     rtok = os.environ.get(f"YT_REFRESH_TOKEN_{slot}") if slot > 1 else os.environ.get("YT_REFRESH_TOKEN")
     if not all([cid, csec, rtok]):
         return None
-    tok_url = "https://" + "https://googleapis.com"
-    creds = Credentials(token=None, refresh_token=rtok, token_uri=tok_url, client_id=cid, client_secret=csec)
+    creds = Credentials(token=None, refresh_token=rtok, token_uri="https://googleapis.com", client_id=cid, client_secret=csec)
     return build("youtube", "v3", credentials=creds)
 
 def upload_video_safe(video_path, title, description, tags, thumb_path=None, pinned_comment=None):
-    slots = [1, 2, 3, 4]
-    for slot in slots:
+    for slot in:
         yt = get_youtube_service(slot)
         if not yt:
             continue
@@ -304,8 +301,7 @@ if __name__ == "__main__":
     full_desc = f"In this deep-dive documentary, we investigate: {main_title}.\n\n" + "\n".join(timestamps_desc) + "\n\n#documentary #mystery #science #history #unexplained"
     long_vid_id = upload_video_safe("long_documentary.mp4", main_title, full_desc, outline.get("tags", ["documentary", "mystery"]), thumb_path=thumb_file, pinned_comment="Which chapter shocked you the most? Comment below!")
     save_history(main_title)
-    yt_short_base = "https://" + "youtu.be/"
-    long_url = f"{yt_short_base}{long_vid_id}" if long_vid_id else "https://youtube.com"
+    long_url = f"https://youtu.be{long_vid_id}" if long_vid_id else "https://youtube.com"
 
     print("=== GENERATING 5 LINKED VIRAL SHORTS ===")
     for s_idx in range(5):

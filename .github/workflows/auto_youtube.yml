@@ -1,14 +1,18 @@
-name: 100% Free Auto YouTube Bot
+name: 100% Free Parallel Auto YouTube Bot
 
 on:
   workflow_dispatch:
   schedule:
-    # Har roz 2 videos auto-upload hongi (Subah aur Shaam)
+    # Har roz 2 baar chalega (3x2 = 6 viral Shorts rozana auto-upload)
     - cron: '0 6,18 * * *'
 
 jobs:
-  build-and-upload:
+  parallel-video-factory:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [1, 2, 3]
 
     steps:
       - name: Checkout Repository
@@ -18,21 +22,21 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+          cache: 'pip'
 
-      - name: Install FFmpeg & Fonts (Cloud Server)
+      - name: Install FFmpeg & Fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
 
       - name: Install Python Libraries
         run: |
-          pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Generate & Upload Video
+      - name: Run Parallel Worker #${{ matrix.worker }}
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: |
-          python main.py
+          python main.py ${{ matrix.worker }}

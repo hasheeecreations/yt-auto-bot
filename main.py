@@ -82,7 +82,6 @@ def download_visuals(topic, count=5):
         except Exception as e:
             print(f"Image {i} error:", e)
     
-    # Fallback dark image if network fails
     if not image_paths:
         img = Image.new("RGB", (1080, 1920), color=(15, 15, 25))
         img.save("bg_0.jpg")
@@ -104,11 +103,9 @@ def create_caption_image(text):
     x = (1080 - w) // 2
     y = (400 - h) // 2
 
-    # Thick black outline
     for adj_x in range(-6, 7):
         for adj_y in range(-6, 7):
             draw.text((x + adj_x, y + adj_y), text, font=font, fill=(0, 0, 0, 255))
-    # Bright viral yellow text
     draw.text((x, y), text, font=font, fill=(255, 230, 0, 255))
     return np.array(img)
 
@@ -123,7 +120,7 @@ def build_video(audio_path, image_paths, words, output_video="final_short.mp4"):
         clip = (
             ImageClip(img_path)
             .set_duration(clip_duration)
-            .resize(lambda t: 1.0 + 0.04 * t)  # Smooth viral zoom-in
+            .resize(lambda t: 1.0 + 0.04 * t)
             .set_position("center")
         )
         bg_clips.append(clip)
@@ -201,6 +198,3 @@ if __name__ == "__main__":
 
     print("6. Uploading to YouTube...")
     upload_to_youtube("final_short.mp4", topic.title(), script)
-    url = f"https://pollinations.ai{requests.utils.quote(prompt)}?width=1080&height=1920&seed={seed}&nologo=true"
-token_uri="https://googleapis.com",
-

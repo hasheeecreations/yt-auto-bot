@@ -6,7 +6,7 @@ duckduckgo-search
 pytrends
 wikipedia
 requests
-Pillow
+Pillow==9.5.0
 numpy<2.0.0
 scipy
 pydub

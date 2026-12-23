@@ -1,12 +1,10 @@
 import os
 import sys
 import json
-import math
 import time
 import asyncio
 import random
 import wave
-import struct
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 import g4f
@@ -14,6 +12,8 @@ import edge_tts
 import wikipedia
 from duckduckgo_search import DDGS
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+if not hasattr(Image, "ANTIALIAS"):
+    Image.ANTIALIAS = Image.Resampling.LANCZOS
 import numpy as np
 from faster_whisper import WhisperModel
 from moviepy.editor import (
@@ -27,7 +27,6 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-# --- 1. PARALLEL TREND + FACT RESEARCH ---
 def get_human_topic(worker_id=1):
     seeds = [
         "unexplained deep sea anomalies",
@@ -66,7 +65,6 @@ def get_human_topic(worker_id=1):
     combined = " ".join(context_bits)[:450]
     return f"Topic: {query}. Real facts context: {combined}"
 
-# --- 2. 0% ROBOTIC HUMAN STORYTELLER + SEO ---
 def generate_human_script(topic_context):
     prompt = (
         f"You are an elite viral YouTube Shorts storyteller (like Zack D. Films). "
@@ -106,7 +104,6 @@ def generate_human_script(topic_context):
         "pinned_comment": "Do you think something huge is still down there? Tell me below!"
     }
 
-# --- 3. PARALLEL VOICE + BGM GENERATION ---
 async def create_human_voice(script, out_path="voice.mp3"):
     voices = [
         ("en-US-ChristopherNeural", "+8%", "-2Hz"),
@@ -134,7 +131,6 @@ def generate_cinematic_bgm(duration_sec=50.0, out_wav="bgm.wav"):
         wav_file.setframerate(sample_rate)
         wav_file.writeframes(audio_data.tobytes())
 
-# --- 4. EXACT WORD TIMESTAMPS (FASTER-WHISPER) ---
 def get_word_timings(audio_path):
     model = WhisperModel("tiny", device="cpu", compute_type="int8")
     segments, _ = model.transcribe(audio_path, word_timestamps=True)
@@ -148,7 +144,6 @@ def get_word_timings(audio_path):
             })
     return words
 
-# --- 5. PARALLEL 7-SCENE AI VISUAL DOWNLOADER (ALL AT ONCE) ---
 def add_cinematic_vignette(img):
     img = img.convert("RGB")
     img = ImageEnhance.Contrast(img).enhance(1.18)
@@ -204,7 +199,6 @@ def fetch_cinematic_visuals_parallel(title, count=7):
         ordered_paths.append("scene_0.jpg")
     return ordered_paths
 
-# --- 6. PARALLEL CAPTION RENDERING + VIDEO ASSEMBLY ---
 def render_viral_caption(text, is_accent=False):
     img = Image.new("RGBA", (1080, 420), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -255,18 +249,18 @@ def assemble_master_video(voice_path, bgm_path, image_paths, words, out_mp4="fin
 
     base_video = concatenate_videoclips(scene_clips, method="compose").set_audio(mixed_audio)
 
-    # Render all caption frames in parallel
     with ThreadPoolExecutor(max_workers=8) as ex:
         cap_arrays = list(ex.map(
-lambda item: render_viral_caption(item[1]["word"], is_accent=(item[0] % 3 == 0)),
-enumerate(words)
-))
-caption_layers = []
-for idx, w in enumerate(words):
-dur = max(0.09, w["end"] - w["start"])
-c_clip = (
-ImageClip(cap_arrays[idx], ismask=False)
-.set_start(w["start"])
+            lambda item: render_viral_caption(item[1]["word"], is_accent=(item[0] % 3 == 0)),
+            enumerate(words)
+        ))
+
+    caption_layers = []
+    for idx, w in enumerate(words):
+        dur = max(0.09, w["end"] - w["start"])
+        c_clip = (
+            ImageClip(cap_arrays[idx], ismask=False)
+            .set_start(w["start"])
 .set_duration(dur)
 .set_position(("center", 1140))
 )
@@ -280,9 +274,6 @@ audio_codec="aac",
 threads=4,
 preset="ultrafast",
 )
-
---- 7. YOUTUBE AUTO-UPLOAD + ENGAGEMENT ---
-
 def publish_to_youtube(video_path, meta):
 client_id = os.environ.get("YT_CLIENT_ID")
 client_secret = os.environ.get("YT_CLIENT_SECRET")
@@ -341,7 +332,6 @@ print(f"=== PARALLEL WORKER #{worker_id} STARTED ===")
 topic_info = get_human_topic(worker_id)
 meta = generate_human_script(topic_info)
 print("Title:", meta["title"])
-# Run Voiceover + BGM + 7 AI Images ALL AT THE SAME TIME!
 with ThreadPoolExecutor(max_workers=3) as main_pool:
 f_voice = main_pool.submit(lambda: asyncio.run(create_human_voice(meta["script"], "voice.mp3")))
 f_bgm = main_pool.submit(generate_cinematic_bgm, 60.0, "bgm.wav")

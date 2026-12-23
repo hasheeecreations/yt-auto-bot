@@ -3,10 +3,14 @@ edge-tts
 moviepy==1.0.3
 faster-whisper
 duckduckgo-search
+pytrends
+wikipedia
 requests
 Pillow
 numpy<2.0.0
+scipy
 pydub
+opencv-python-headless
 google-api-python-client
 google-auth-oauthlib
 google-auth-httplib2

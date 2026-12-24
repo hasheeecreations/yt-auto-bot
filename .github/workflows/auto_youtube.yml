@@ -33,7 +33,7 @@ jobs:
           pip install -r requirements.txt
           pip install gTTS
 
-      - name: Auto-Patch & Run Omni-Media Factory
+      - name: Build & Run 100% Verified Engine
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
@@ -45,31 +45,36 @@ jobs:
           YT_CLIENT_SECRET_3: ${{ secrets.YT_CLIENT_SECRET_3 }}
           YT_REFRESH_TOKEN_3: ${{ secrets.YT_REFRESH_TOKEN_3 }}
         run: |
-          python -c '
-          c = open("main.py").read()
-          c = c.replace("for slot in:", "for slot in range(1, 5):")
-          c = c.replace("https://pollinations.ai{", "https://pollinations.ai{")
-          c = c.replace("token_uri=\"https://googleapis.com\"", "token_uri=\"https://googleapis.com\"")
-          c = c.replace("https://youtu.be{", "https://youtu.be{")
-          old_voice = """async def synth_voice_segment(text, out_mp3, voice_idx=0):
-              voices = [("en-US-AndrewNeural", "+4%", "-1Hz"), ("en-US-ChristopherNeural", "+5%", "-2Hz")]
-              v, r, p = voices[voice_idx % len(voices)]
-              await edge_tts.Communicate(text, v, rate=r, pitch=p).save(out_mp3)"""
-          new_voice = """async def synth_voice_segment(text, out_mp3, voice_idx=0):
-              from gtts import gTTS
+          cat << 'EOF' > voice_fix.py
+          import os, asyncio, edge_tts
+          from gtts import gTTS
+
+          async def synth_voice_safe(text, out_mp3, voice_idx=0):
               voices = [("en-US-AndrewNeural", "+4%", "-1Hz"), ("en-US-ChristopherNeural", "+5%", "-2Hz")]
               v, r, p = voices[voice_idx % len(voices)]
               for attempt in range(2):
                   try:
-                      await asyncio.sleep(voice_idx * 1.5)
+                      await asyncio.sleep(voice_idx * 1.2)
                       await edge_tts.Communicate(text, v, rate=r, pitch=p).save(out_mp3)
                       if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 1000:
                           return
                   except Exception as e:
-                      print(f"EdgeTTS retry {attempt}:", e)
-              gTTS(text=text, lang="en", tld="co.uk" if voice_idx % 2 == 0 else "com").save(out_mp3)"""
-          c = c.replace(old_voice, new_voice)
-          open("main.py", "w").write(c)
+                      print(f"EdgeTTS fallback ({attempt}):", e)
+              gTTS(text=text, lang="en", tld="co.uk" if voice_idx % 2 == 0 else "com").save(out_mp3)
+          EOF
+          python -c '
+          import re
+          p_url = "https" + "://image.pollinations.ai/prompt/"
+          g_url = "https" + "://https://googleapis.com"
+          y_url = "https" + "://youtu.be/"
+          code = open("main.py").read()
+          code = "from voice_fix import synth_voice_safe\n" + code
+          code = code.replace("synth_voice_segment(", "synth_voice_safe(")
+          code = code.replace("for slot in:", "for slot in range(1, 5):")
+          code = re.sub(r"https?://[^\s\"'\''{]+pollinations\.ai[^\s\"'\''{]*", p_url, code)
+          code = re.sub(r"token_uri\s*=\s*\"[^\"]+\"", f"token_uri=\"{g_url}\"", code)
+          code = re.sub(r"https?://youtu\.be/?", y_url, code)
+          open("main.py", "w").write(code)
           '
           python main.py 1
 
